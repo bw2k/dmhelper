@@ -12,7 +12,20 @@ import (
 )
 
 // Driver connection property keys keep the driver's spelling. The driver
-// lowercases keys when looking them up, so matching is case-insensitive.
+// lowercases keys when looking them up, so the driver matches them
+// case-insensitively. Values in [DMConnInfo].Props with these keys are
+// forwarded into the DSN query string; dmh does not interpret most of them.
+//
+// dmh handles a few keys itself:
+//   - ConnPropUser and ConnPropPassword are dropped from the DSN; credentials
+//     come from DMConnInfo.Username and Password.
+//   - ConnPropSchema is managed from DMConnInfo.Schema; any casing of the key
+//     in Props is replaced.
+//   - ConnPropSocketTimeout defaults to 15 seconds and bounds dialing, while
+//     ConnPropConnectTimeout is retained for compatibility and does not bound
+//     dialing.
+//   - ConnPropDoSwitch controls driver reconnects; see [ConnOpen] for the
+//     dotted-schema caveat.
 const (
 	// Connection / timeout / identity
 	ConnPropConnectTimeout = "connectTimeout"
@@ -119,13 +132,31 @@ const (
 )
 
 // dm.Config struct field keys. These keys are not written to the DSN query;
-// they are consumed by applyParamsToConfig.
+// they are consumed by ConnOpen and applied to dm.Config. Keys must match the
+// listed spelling exactly.
+//
+//   - ConfigDefaultStringSize must be an integer in [1, 32767].
+//   - ConfigGormMode must be 0 (dm) or 1 (mysql).
+//
+// Empty values are ignored; invalid values make [ConnOpen] return an error
+// wrapping [ErrInvalidParameter].
 const (
 	ConfigDefaultStringSize = "DefaultStringSize"
 	ConfigGormMode          = "GormMode"
 )
 
-// sql.DB connection pool parameters
+// sql.DB connection pool parameters. Keys with the SqlDBPropPrefix ("sqldb:")
+// are excluded from the driver DSN and applied to the underlying *sql.DB after
+// GORM opens. Keys must match the listed spelling exactly. Values that are not
+// valid non-negative integers (counts) or non-negative time.Duration strings
+// (lifetimes) are ignored.
+//
+//   - SQLDBMaxIdleConns sets the maximum number of idle connections (default 2).
+//   - SQLDBMaxOpenConns sets the maximum number of open connections (default 0,
+//     unlimited).
+//   - SQLDBConnMaxLifetime sets the maximum connection lifetime (default 0,
+//     unlimited).
+//   - SQLDBConnMaxIdleTime sets the maximum idle time (default 0, unlimited).
 const (
 	SqlDBPropPrefix = "sqldb:"
 

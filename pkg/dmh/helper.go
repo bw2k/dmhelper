@@ -39,10 +39,34 @@ var (
 
 // ConnOpen creates a GORM connection to a Dameng database.
 //
-// The DSN always carries the appName, connectTimeout, and socketTimeout
-// properties. socketTimeout (seconds, default 15, overridable via info.Props)
-// bounds dialing; connectTimeout is retained for compatibility only and does
-// not bound dialing; a custom dialer bypasses the timeout entirely.
+// ConnOpen validates info, builds the driver DSN from it (see DSN forms in the
+// package documentation), opens a database/sql pool using the registered "dm"
+// driver, and passes the pool to gorm.Open with the Dameng GORM v2 dialector.
+// gormOpts are forwarded to gorm.Open.
+//
+// The DSN always carries the appName (default "go-app"), connectTimeout
+// (default "15000" ms), and socketTimeout (default "15" seconds) properties;
+// values in info.Props override the defaults. socketTimeout bounds dialing,
+// connectTimeout is retained for compatibility only and does not bound dialing,
+// and a custom dialer bypasses the timeout entirely. See [DMConnInfo] for how
+// Props entries are split between driver DSN properties, "sqldb:" pool
+// settings, and dm.Config fields. Pool settings are applied to the underlying
+// *sql.DB after GORM opens; invalid pool values are ignored.
+//
+// A plain schema is emitted as the DSN "schema" property. For a schema
+// containing '.', ConnOpen installs a driver.Connector wrapper that executes
+// SET SCHEMA on every new physical connection; driver-initiated reconnects
+// triggered by doSwitch may bypass this wrapper, so disable doSwitch when the
+// dotted schema must survive such reconnects.
+//
+// Logging is opt-in via [SetLogger]; when enabled, ConnOpen logs connection
+// attempts and failures with credentials redacted. On any failure after the
+// pool is opened, the pool is closed before returning.
+//
+// Errors caused by invalid connection information wrap [ErrIncorrectDBConnInfo]
+// (or its finer-grained subtypes [ErrInvalidAddress] and [ErrInvalidParameter])
+// and can be matched with errors.Is. Errors returned by the driver or by the
+// database/sql configuration are returned with context.
 func ConnOpen(info *DMConnInfo, gormOpts ...gorm.Option) (*gorm.DB, error) {
 	return connOpen(info, "dm", gormOpts...)
 }
@@ -64,9 +88,9 @@ func connOpen(info *DMConnInfo, driverName string, gormOpts ...gorm.Option) (*go
 	}
 
 	// The driver cannot apply a schema name containing special characters (such as
-	// '.') via "SET SCHEMA schema_name", so it must be selected explicitly after
-	// connecting. Plain schemas are written to the DSN "schema" property by
-	// buildDamengDSNFrom.
+	// '.') via "SET SCHEMA schema_name", so ConnOpen selects it through a connector
+	// wrapper on every new physical connection. Plain schemas are written to the
+	// DSN "schema" property by buildDamengDSNFrom.
 	explicitSetSchema := info.Schema != "" && strings.Contains(info.Schema, ".")
 
 	dsn := buildDamengDSNFrom(info, addresses, props)
@@ -555,6 +579,11 @@ func normalizeDamengHost(addr string, fallbackPort int) (string, bool) {
 //     host;
 //   - Without credentials, Username/Password are empty, and the caller must
 //     supply them before connecting.
+//
+// The returned *DMConnInfo can be passed directly to [ConnOpen] after
+// supplying Username and Password if they were absent. Errors wrap
+// [ErrInvalidConnectionString], [ErrInvalidAddress], or [ErrInvalidParameter]
+// (and therefore [ErrIncorrectDBConnInfo]); use errors.Is to distinguish them.
 func ParseConnString(raw string) (*DMConnInfo, error) {
 	raw = strings.TrimSpace(raw)
 	if raw == "" {
@@ -821,8 +850,8 @@ func buildConnString(info *DMConnInfo, groupName string, urlOptions ...map[strin
 // GroupName selects the mode (see buildDSN): empty means a direct host list;
 // set together with Addresses means an inline EP group; set with empty
 // Addresses means the service-name form. A plain schema is emitted as the
-// "schema" property; a schema containing '.' is omitted (callers must select it
-// after connecting, consistent with ConnOpen).
+// "schema" property; a schema containing '.' is omitted because ConnOpen
+// installs a connector wrapper that selects it on each new connection.
 //
 // It merges info.Props (excluding credential, sqldb:, and dm.Config keys) with
 // urlOptions (overriding same-named keys) and returns the DSN. It returns an

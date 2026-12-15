@@ -12,23 +12,35 @@ const dbNoPort = 0
 type AddrType byte
 
 const (
-	AddrTypeInvalid  AddrType = iota // Invalid address (cannot be parsed as IPv4/IPv6/hostname)
-	AddrTypeIPv4                     // IPv4 address
-	AddrTypeIPv6                     // IPv6 address
-	AddrTypeHostname                 // Hostname or domain name
+	// AddrTypeInvalid is an invalid address that cannot be parsed as an IPv4
+	// address, IPv6 address, or hostname. It is the zero value of AddrType.
+	AddrTypeInvalid AddrType = iota
+	// AddrTypeIPv4 is an IPv4 address.
+	AddrTypeIPv4
+	// AddrTypeIPv6 is an IPv6 address.
+	AddrTypeIPv6
+	// AddrTypeHostname is a hostname or domain name.
+	AddrTypeHostname
 )
 
 // DMAddress represents a database address (host/IP plus port).
 type DMAddress struct {
-	Address  string   // Hostname or IP address (IPv6 without brackets)
-	Port     int      // Port number; 0 when unspecified
-	AddrType AddrType // Address type; see the AddrType constants
+	// Address is the hostname or IP address. IPv6 addresses are stored without
+	// brackets; String adds them.
+	Address string
+	// Port is the port number. A zero value means the port is unspecified:
+	// String omits it and NewDMAddress substitutes the default port 5236.
+	Port int
+	// AddrType is the address type. A zero value (AddrTypeInvalid) is inferred
+	// from Address by String.
+	AddrType AddrType
 }
 
-// NewDMAddress creates a DMAddress and derives AddrType from addr. addr must be
-// a bare hostname or IP (IPv4 or IPv6, not host:port); port is given explicitly
-// (0 means the default port 5236). If the address is invalid or the port is out
-// of range, it returns invalidAddress and an error wrapping ErrInvalidAddress.
+// NewDMAddress creates a DMAddress and derives AddrType from addr. Leading and
+// trailing whitespace in addr is trimmed. addr must be a bare hostname or IP
+// (IPv4 or IPv6, not host:port); port is given explicitly (0 means the default
+// port 5236). If the address is invalid or the port is out of range, it returns
+// the zero DMAddress and an error wrapping [ErrInvalidAddress].
 func NewDMAddress(addr string, port int) (DMAddress, error) {
 	host := strings.TrimSpace(addr)
 	kind, ok := determineAddressType(host)
@@ -48,9 +60,11 @@ func NewDMAddress(addr string, port int) (DMAddress, error) {
 	}, nil
 }
 
-// String returns the string form of DMAddress. IPv6 addresses are bracketed, and
-// a nil receiver returns "<nil>". A zero AddrType is re-derived from Address so
-// that DMAddress can be built from a struct literal.
+// String returns the string form of da, in host:port form suitable for a host
+// list: IPv6 addresses are bracketed. The port is omitted when da.Port is not
+// positive. A nil receiver returns "<nil>". If da.AddrType is AddrTypeInvalid
+// it is re-derived from Address, so a DMAddress struct literal can omit
+// AddrType; if Address still cannot be classified, String returns "<invalid>".
 func (da *DMAddress) String() string {
 	if da == nil {
 		return "<nil>"
@@ -84,6 +98,10 @@ func (da *DMAddress) String() string {
 }
 
 // DMConnInfo represents database connection information.
+//
+// Construct a DMConnInfo with NewConnInfo or ParseConnString, or as a struct
+// literal with a Username and at least one address or a GroupName. The zero
+// value is not valid.
 type DMConnInfo struct {
 	// Username for database authentication
 	Username string
@@ -103,8 +121,14 @@ type DMConnInfo struct {
 	GroupName string
 	// Database schema to select after connecting; optional
 	Schema string
-	// Additional connection properties; optional. May hold driver parameters or
-	// sql.DB parameters (prefix "sqldb:"); keys are case-insensitive.
+	// Props holds additional connection properties; optional. It may contain
+	// driver DSN properties (see the ConnProp* constants), database/sql pool
+	// settings with the "sqldb:" prefix (see the SQLDB* constants), or dm.Config
+	// field keys (see the Config* constants). Driver properties are forwarded to
+	// the DSN and matched case-insensitively by the driver; "sqldb:" and Config*
+	// keys must use the exact spelling listed. Invalid pool values are ignored,
+	// while invalid Config* values make [ConnOpen] return an error wrapping
+	// [ErrInvalidParameter].
 	Props map[string]string
 }
 
