@@ -1,0 +1,14 @@
+# IDE
+.idea/
+.vscode/
+
+# 厂家原始源码备份（二进制压缩包）
+*.zip
+*.7z
+
+# 达梦官方驱动源码（仅本地开发使用，不随仓库分发）
+/third_party/dm/
+
+# 测试产物
+coverage.out
+*.test
